@@ -75,6 +75,7 @@ input[type=search]{flex:1 1 220px}
 .exambar .acts{display:flex;gap:8px;flex-wrap:wrap}
 .exambar button{font:inherit;font-size:14px;border-radius:999px;padding:7px 16px;cursor:pointer;min-height:40px;border:1px solid var(--line);background:var(--paper);color:var(--ink)}
 .exambar button.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+.exambar button.top{font-size:18px;font-weight:700;width:40px;padding:0}
 .exambar button:disabled{opacity:.45;cursor:default}
 .verdict{font-weight:700}.verdict.okv{color:var(--ok)}.verdict.nov{color:var(--red)}.verdict.skip{color:var(--mute)}
 .submit{font:inherit;font-size:14px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);border-radius:999px;padding:6px 14px;cursor:pointer;min-height:36px}
@@ -137,7 +138,7 @@ footer{font-size:13px;color:var(--mute);padding:0 0 40px}
 <div class="status"><span id="count"></span><span id="score"></span></div>
 <div class="tools"><span class="sync" id="sync" role="status" aria-live="polite"></span><button id="clearAll" type="button">清除全部作答</button><button id="exp" type="button">匯出進度</button><label>匯入進度<input type="file" id="imp" accept="application/json,.json"></label></div>
 <div id="list"></div>
-<div class="exambar" id="bar" hidden><div><div class="prog" id="barProg"></div><div class="res" id="barRes"></div></div><div class="acts"><button id="clearPage" type="button">清除本頁作答</button><button id="submit" class="primary" type="button">提交本頁</button></div></div>
+<div class="exambar" id="bar" hidden><div><div class="prog" id="barProg"></div><div class="res" id="barRes"></div></div><div class="acts"><button id="clearPage" type="button">清除本頁作答</button><button id="submit" class="primary" type="button">提交本頁</button><button id="toTop" class="top" type="button" aria-label="回到最上面" title="回到最上面">↑</button></div></div>
 <div class="pager"><button id="prev">上一頁</button><span id="pg"></span><button id="next">下一頁</button></div>
 <footer>本頁為個人讀書用整理。題目來源：阿摩線上測驗（歷屆試題）；初級另含 iPAS 115 年第 2 次公告試題與官方學習指引／參考指引。主題為依關鍵字自動分類，可能有誤；重複出現依題幹與選項相似度判定。缺圖題的圖片請點「看原圖」；已補圖的題目附有圖片內容文字。在 Claude 上開啟時，作答與標記自動存到你自己的 Claude 雲端（只有你看得到）；在其他網址開啟時存在這台裝置的瀏覽器，換裝置可用「匯出進度／匯入進度」。</footer>
 </div>
@@ -151,7 +152,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 let SUBJ={mgmt:'科目一 資訊安全管理概論',tech:'科目二 資訊安全技術概論'};
 const SRC={yamol:'歷屆',official:'官方公告',guide:'官方指引'};
 const PER=50;
-let B=null,BANKS={},st={lv:'junior',subj:'mgmt',topic:'',page:0,shuf:false,order:null};
+let B=null,BANKS={},st={lv:'junior',subj:'all',topic:'',page:0,shuf:false,order:null};
 let saved={star:{},res:{},pick:{}};
 try{saved=Object.assign(saved,JSON.parse(localStorage.getItem('ipas-bank')||'{}'));saved.pick=saved.pick||{};const s=JSON.parse(localStorage.getItem('ipas-ui')||'{}');if(s.subj)st.subj=s.subj;if(s.lv)st.lv=s.lv;}catch(e){}
 const saveLocal=()=>{try{localStorage.setItem('ipas-bank',JSON.stringify(saved));localStorage.setItem('ipas-ui',JSON.stringify({subj:st.subj,lv:st.lv}))}catch(e){}};
@@ -176,17 +177,18 @@ const toggles=['fHot','fExp','fImg','fStar','fWrong','fShow','fShuf'];
 const on=id=>$(id).getAttribute('aria-pressed')==='true';
 const revealed=new Set();const submittedPage=new Set();let clearArm=0,pageView=[];
 
+const inSubj=s=>st.subj==='all'||s===st.subj;
 function renderTabs(){
-  $('tabs').innerHTML=Object.keys(SUBJ).map(s=>{const n=B.items.filter(i=>B.papers[i.p].subj===s).length;return `<button class="tab" data-s="${s}" aria-pressed="${s===st.subj}">${SUBJ[s]}<small>${n} 題</small></button>`}).join('');
+  $('tabs').innerHTML=`<button class="tab" data-s="all" aria-pressed="${st.subj==='all'}">全部題目<small>${B.items.length} 題</small></button>`+Object.keys(SUBJ).map(s=>{const n=B.items.filter(i=>B.papers[i.p].subj===s).length;return `<button class="tab" data-s="${s}" aria-pressed="${s===st.subj}">${SUBJ[s]}<small>${n} 題</small></button>`}).join('');
 }
 function renderPapers(){
   const src=$('src').value;
-  const ps=B.papers.map((p,i)=>({...p,i})).filter(p=>p.subj===st.subj&&(!src||p.src===src)).sort((a,b)=>b.sort-a.sort);
+  const ps=B.papers.map((p,i)=>({...p,i})).filter(p=>inSubj(p.subj)&&(!src||p.src===src)).sort((a,b)=>b.sort-a.sort);
   $('paper').innerHTML='<option value="">全部試卷</option>'+ps.map(p=>`<option value="${p.i}">${esc(p.label)}｜${esc(SRC[p.src])}</option>`).join('');
 }
 function renderTopics(){
-  const its=B.items.filter(i=>B.papers[i.p].subj===st.subj);
-  const pre=(B.meta&&B.meta.prefix)?B.meta.prefix[st.subj]:(st.subj==='mgmt'?'M':'T');const codes=[...new Set(Object.keys(B.topics).filter(c=>c.replace(/\d+$/,'')===pre))].sort((a,b)=>+a.slice(1)-+b.slice(1));
+  const its=B.items.filter(i=>inSubj(B.papers[i.p].subj));
+  const preOf=s=>(B.meta&&B.meta.prefix)?B.meta.prefix[s]:(s==='mgmt'?'M':'T');const pres=st.subj==='all'?Object.keys(SUBJ).map(preOf):[preOf(st.subj)];const codes=[...new Set(Object.keys(B.topics).filter(c=>pres.includes(c.replace(/\d+$/,''))))].sort((a,b)=>pres.indexOf(a.replace(/\d+$/,''))-pres.indexOf(b.replace(/\d+$/,''))||+a.replace(/^\D+/,'')-+b.replace(/^\D+/,''));
   const max=Math.max(...codes.map(c=>its.filter(i=>i.t===c).length));
   $('topics').innerHTML=codes.map(c=>{const all=its.filter(i=>i.t===c),hot=all.filter(i=>i.k>1).length;
     return `<button class="trow" data-t="${c}" aria-pressed="${st.topic===c}"><span class="nm">${esc(B.topics[c])}</span><span class="track"><b style="width:${hot/max*100}%"></b><i style="width:${(all.length-hot)/max*100}%"></i></span><span class="ct">${all.length} 題・重複 ${hot}</span></button>`}).join('');
@@ -194,7 +196,7 @@ function renderTopics(){
 function filtered(){
   const q=$('q').value.trim().toLowerCase(),src=$('src').value,pp=$('paper').value;
   return B.items.filter(it=>{const p=B.papers[it.p];
-    if(p.subj!==st.subj)return false;
+    if(!inSubj(p.subj))return false;
     if(st.topic&&it.t!==st.topic)return false;
     if(src&&p.src!==src)return false;
     if(pp!==''&&it.p!==+pp)return false;
@@ -259,6 +261,7 @@ $('q').addEventListener('input',()=>render());
 $('src').addEventListener('change',()=>{renderPapers();render()});
 $('paper').addEventListener('change',()=>render());
 toggles.forEach(id=>$(id).addEventListener('click',()=>{$(id).setAttribute('aria-pressed',String(!on(id)));if(id==='fShuf'){st.shuf=on(id);st.order=null;}render()}));
+$('toTop').addEventListener('click',()=>scrollTo({top:0,behavior:'smooth'}));
 $('prev').addEventListener('click',()=>{st.page--;render(true);scrollTo({top:$('list').offsetTop-80})});
 $('next').addEventListener('click',()=>{st.page++;render(true);scrollTo({top:$('list').offsetTop-80})});
 $('list').addEventListener('click',e=>{
@@ -276,7 +279,7 @@ async function loadLevel(lv){
   $('sub').textContent='載入題庫中…';$('list').innerHTML='';
   try{if(!BANKS[lv]){const IM=window.__IM||(window.__IM=JSON.parse(document.getElementById('bank-imgs').textContent));const d=JSON.parse(document.getElementById('bank-'+lv).textContent);const f=v=>typeof v==='string'?(IM[v]||v):Array.isArray(v)?v.map(f):v;d.items.forEach(it=>{for(const k of ['li','gi','qi','oi'])if(it[k])it[k]=f(it[k])});BANKS[lv]=d}}
   catch(e){$('sub').textContent='題庫載入失敗，請重新整理頁面。';return}
-  B=BANKS[lv];SUBJ=B.meta.subjects;if(!SUBJ[st.subj])st.subj=Object.keys(SUBJ)[0];
+  B=BANKS[lv];SUBJ=B.meta.subjects;if(st.subj!=='all'&&!SUBJ[st.subj])st.subj='all';
   document.title=`iPAS 資安工程師題庫・${B.meta.short}`;
   const n=B.items.length,np=B.papers.length,hot=B.items.filter(i=>i.k>1).length,ex=B.items.filter(i=>i.e).length,mi=B.items.filter(i=>i.im&&i.im.length&&!i.li&&i.im[0]!=='missing').length;
   const mc=B.items.filter(i=>!i.f&&!i.x&&(i.a.length>1||i.m)).length;
