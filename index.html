@@ -33,6 +33,10 @@ h1{font:700 clamp(26px,4.4vw,40px)/1.1 "Noto Serif TC",serif;margin:0 0 6px;text
 .topics{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .topics h2{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:500}
 .trow{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 7.5em;gap:10px;align-items:center;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:6px 6px;border-radius:8px;cursor:pointer;min-height:40px}
+.tgroup{margin:4px 0 10px}.tgroup+.tgroup{border-top:1px solid var(--line);padding-top:10px}
+.ghead{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;color:inherit;font:inherit;font-weight:700;font-size:16px;text-align:left;padding:6px;border-radius:8px;cursor:pointer;min-height:40px}
+.ghead:hover{background:var(--chip)}.ghead[aria-pressed=true]{background:var(--redbg)}.ghead .ct{font-weight:400}
+.trow.sub{padding-left:22px}
 .trow:hover{background:var(--chip)}.trow[aria-pressed=true]{background:var(--redbg)}
 .trow .nm{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .track{height:10px;background:var(--chip);border-radius:5px;overflow:hidden;display:flex}
@@ -116,8 +120,8 @@ footer{font-size:13px;color:var(--mute);padding:0 0 40px}
 <p class="sub" id="sub">載入題庫中…</p>
 </header>
 <div class="tabs" id="tabs"></div>
-<section class="topics" aria-label="評鑑主題">
-<h2>評鑑主題（點選篩選，再點一次取消）</h2>
+<section class="topics" aria-label="評鑑主題與評鑑內容">
+<h2>評鑑主題與評鑑內容（點選篩選，再點一次取消）</h2>
 <div id="topics"></div>
 <div class="legend"><span>題數</span><span class="r">其中重複出現的題目</span></div>
 </section>
@@ -178,6 +182,9 @@ const on=id=>$(id).getAttribute('aria-pressed')==='true';
 const revealed=new Set();const submittedPage=new Set();let clearArm=0,pageView=[];
 
 const inSubj=s=>st.subj==='all'||s===st.subj;
+const GROUPS={junior:[['資訊安全管理概念',['M1','M2','M3']],['資產與風險管理',['M4','M5']],['存取控制、加解密與金鑰管理',['M6','M7']],['事故管理與營運持續',['M8','M9']],['網路與通訊安全',['T1','T2']],['作業系統與應用程式安全',['T3','T4','T5']],['資安維運技術',['T6','T7','T8']],['新興科技安全',['T9','T10','T11']]],
+ mid:[['資訊安全管理系統',['P1','P2','P3']],['風險管理實務',['P4','P5']],['弱點、攻擊與防護實務',['D1','D2','D3']],['安全維運',['D4']],['滲透測試、源碼檢測',['D5','D6']]]};
+const topicCodes=k=>{const g=(GROUPS[st.lv]||[]).find(g=>'G:'+g[0]===k);return g?g[1]:[]};
 function renderTabs(){
   $('tabs').innerHTML=`<button class="tab" data-s="all" aria-pressed="${st.subj==='all'}">全部題目<small>${B.items.length} 題</small></button>`+Object.keys(SUBJ).map(s=>{const n=B.items.filter(i=>B.papers[i.p].subj===s).length;return `<button class="tab" data-s="${s}" aria-pressed="${s===st.subj}">${SUBJ[s]}<small>${n} 題</small></button>`}).join('');
 }
@@ -190,14 +197,19 @@ function renderTopics(){
   const its=B.items.filter(i=>inSubj(B.papers[i.p].subj));
   const preOf=s=>(B.meta&&B.meta.prefix)?B.meta.prefix[s]:(s==='mgmt'?'M':'T');const pres=st.subj==='all'?Object.keys(SUBJ).map(preOf):[preOf(st.subj)];const codes=[...new Set(Object.keys(B.topics).filter(c=>pres.includes(c.replace(/\d+$/,''))))].sort((a,b)=>pres.indexOf(a.replace(/\d+$/,''))-pres.indexOf(b.replace(/\d+$/,''))||+a.replace(/^\D+/,'')-+b.replace(/^\D+/,''));
   const max=Math.max(...codes.map(c=>its.filter(i=>i.t===c).length));
-  $('topics').innerHTML=codes.map(c=>{const all=its.filter(i=>i.t===c),hot=all.filter(i=>i.k>1).length;
-    return `<button class="trow" data-t="${c}" aria-pressed="${st.topic===c}"><span class="nm">${esc(B.topics[c])}</span><span class="track"><b style="width:${hot/max*100}%"></b><i style="width:${(all.length-hot)/max*100}%"></i></span><span class="ct">${all.length} 題・重複 ${hot}</span></button>`}).join('');
+  const row=c=>{const all=its.filter(i=>i.t===c),hot=all.filter(i=>i.k>1).length;
+    return `<button class="trow sub" data-t="${c}" aria-pressed="${st.topic===c}"><span class="nm">${esc(B.topics[c])}</span><span class="track"><b style="width:${hot/max*100}%"></b><i style="width:${(all.length-hot)/max*100}%"></i></span><span class="ct">${all.length} 題・重複 ${hot}</span></button>`};
+  const gs=(GROUPS[st.lv]||[]).filter(g=>g[1].some(c=>codes.includes(c)));const used=new Set();
+  let h=gs.map(g=>{const cs=g[1].filter(c=>codes.includes(c));cs.forEach(c=>used.add(c));const key='G:'+g[0];const n=its.filter(i=>cs.includes(i.t)).length;
+    return `<div class="tgroup"><button class="ghead" data-t="${esc(key)}" aria-pressed="${st.topic===key}"><span>${esc(g[0])}</span><span class="ct">${n} 題</span></button>${cs.map(row).join('')}</div>`}).join('');
+  h+=codes.filter(c=>!used.has(c)).map(row).join('');
+  $('topics').innerHTML=h;
 }
 function filtered(){
   const q=$('q').value.trim().toLowerCase(),src=$('src').value,pp=$('paper').value;
   return B.items.filter(it=>{const p=B.papers[it.p];
     if(!inSubj(p.subj))return false;
-    if(st.topic&&it.t!==st.topic)return false;
+    if(st.topic&&(st.topic.startsWith('G:')?!topicCodes(st.topic).includes(it.t):it.t!==st.topic))return false;
     if(src&&p.src!==src)return false;
     if(pp!==''&&it.p!==+pp)return false;
     if(on('fHot')&&it.k<2)return false;
@@ -256,7 +268,7 @@ function grade(it,c){if(it.f)return 0;if(it.x)return it.a.includes(c)?0:1;return
 function setSubj(s){st.subj=s;st.topic='';save();renderTabs();renderPapers();renderTopics();render();}
 
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('.tab');if(b)setSubj(b.dataset.s)});
-$('topics').addEventListener('click',e=>{const b=e.target.closest('.trow');if(!b)return;st.topic=st.topic===b.dataset.t?'':b.dataset.t;renderTopics();render();});
+$('topics').addEventListener('click',e=>{const b=e.target.closest('.trow,.ghead');if(!b)return;st.topic=st.topic===b.dataset.t?'':b.dataset.t;renderTopics();render();});
 $('q').addEventListener('input',()=>render());
 $('src').addEventListener('change',()=>{renderPapers();render()});
 $('paper').addEventListener('change',()=>render());
