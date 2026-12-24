@@ -103,6 +103,28 @@ input[type=search]{flex:1 1 220px}
 .exp.ai{border-left-color:var(--ink);background:var(--chip)}
 .exp small{display:block;color:var(--mute);font-size:13px}
 a{color:var(--red)}
+.exp.plain{border-left-color:var(--ok);background:transparent}
+.diagbtn{font:inherit;font-weight:700;border:2px solid var(--red);color:var(--red);background:var(--paper);border-radius:10px;padding:8px 16px;cursor:pointer;min-height:44px}
+.diagbtn[aria-pressed=true]{background:var(--red);color:#fff}
+.diag{border:2px solid var(--red);border-radius:14px;padding:16px 18px;margin:0 0 18px;background:var(--paper)}
+.diag h2{font-family:'Noto Serif TC',serif;font-size:20px;margin:0 0 6px;color:var(--red)}
+.diag p{margin:6px 0;color:var(--mute);font-size:15px}
+.diag .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+.diag select,.diag button{font:inherit;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:10px;padding:8px 14px;min-height:44px;cursor:pointer}
+.diag button.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+.dg-tbl{width:100%;border-collapse:collapse;margin-top:8px;font-size:15px}
+.dg-tbl td,.dg-tbl th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.dg-tbl th{font-size:13px;color:var(--mute);font-weight:400}
+.dg-tbl tr.grp td{font-weight:700;padding-top:12px}
+.dg-tbl td.nm{padding-left:18px}
+.dg-bar{display:inline-block;width:90px;height:8px;border-radius:4px;background:var(--chip);vertical-align:middle;margin-right:6px;overflow:hidden}
+.dg-bar b{display:block;height:100%;background:var(--ok)}
+.lvl{font-size:13px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.lvl.weak{background:var(--red);color:#fff}.lvl.mid{border:1px solid var(--red);color:var(--red)}.lvl.ok{border:1px solid var(--ok);color:var(--ok)}.lvl.na{color:var(--mute)}
+.dg-score{font-size:28px;font-weight:700;color:var(--ink)}
+.dg-top{display:grid;gap:8px;margin:10px 0}
+.dg-top div{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+body.diagmode .filters,body.diagmode .topics,body.diagmode .tabs,body.diagmode .pager{display:none}
 .pager{display:flex;gap:8px;justify-content:center;align-items:center;margin:18px 0 40px;flex-wrap:wrap}
 .pager button{font:inherit;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:10px;padding:8px 16px;cursor:pointer;min-height:44px}
 .pager button:disabled{opacity:.4;cursor:default}
@@ -118,7 +140,9 @@ footer{font-size:13px;color:var(--mute);padding:0 0 40px}
 <h1>iPAS 資訊安全工程師 題庫總複習</h1>
 <div class="levels" id="levels" role="tablist" aria-label="級別"><button class="lv" data-lv="junior" aria-pressed="true">初級</button><button class="lv" data-lv="mid" aria-pressed="false">中級</button></div>
 <p class="sub" id="sub">載入題庫中…</p>
+<button class="diagbtn" id="diagBtn" type="button" aria-pressed="false">弱點診斷模擬考</button>
 </header>
+<section class="diag" id="diag" hidden aria-live="polite"></section>
 <div class="tabs" id="tabs"></div>
 <section class="topics" aria-label="評鑑主題與評鑑內容">
 <h2>評鑑主題與評鑑內容（點選篩選，再點一次取消）</h2>
@@ -167,7 +191,7 @@ let cloud=null,cloudBusy=false,cloudDirty=false,wtimer=null;
 async function flush(){
   if(!cloud||cloudBusy||!cloudDirty)return;
   cloudBusy=true;cloudDirty=false;setSync('儲存中…');
-  try{await cloud.set({star:saved.star,res:saved.res,pick:saved.pick,v:2});setSync('已自動存到 Claude 雲端・'+hhmm(),'ok')}
+  try{await cloud.set({star:saved.star,res:saved.res,pick:saved.pick,dg:saved.dg||null,dgh:saved.dgh||[],v:3});setSync('已自動存到 Claude 雲端・'+hhmm(),'ok')}
   catch(e){
     if(e&&e.code==='quota_exceeded')setSync('雲端空間已滿，進度先存在這台裝置','warn');
     else if(e&&(e.code==='revoked'||e.code==='invalid_argument')){cloud=null;setSync('無法寫入雲端，進度先存在這台裝置','warn')}
@@ -177,6 +201,9 @@ async function flush(){
 const save=()=>{saveLocal();if(cloud){cloudDirty=true;clearTimeout(wtimer);wtimer=setTimeout(flush,800)}else showSaved()};
 const showSaved=()=>{const n=Object.keys(saved.res).length,m=Object.keys(saved.star).length;setSync(`進度存在這台裝置的瀏覽器・作答 ${n} 題・標記 ${m} 題`,'ok')};
 const keyOf=it=>B.papers[it.p].id+'-'+it.n;
+let diagOn=false;
+const DG=()=>saved.dg&&saved.dg.lv===st.lv?saved.dg:null;
+const RS=()=>diagOn?DG().res:saved.res, PK=()=>diagOn?DG().pick:saved.pick;
 const toggles=['fHot','fExp','fImg','fStar','fWrong','fShow','fShuf'];
 const on=id=>$(id).getAttribute('aria-pressed')==='true';
 const revealed=new Set();const submittedPage=new Set();let clearArm=0,pageView=[];
@@ -206,6 +233,7 @@ function renderTopics(){
   $('topics').innerHTML=h;
 }
 function filtered(){
+  if(diagOn){const g=DG(),m=new Map(B.items.map(it=>[keyOf(it),it]));return g.keys.map(k=>m.get(k)).filter(Boolean)}
   const q=$('q').value.trim().toLowerCase(),src=$('src').value,pp=$('paper').value;
   return B.items.filter(it=>{const p=B.papers[it.p];
     if(!inSubj(p.subj))return false;
@@ -221,8 +249,8 @@ function filtered(){
     return true});
 }
 function card(it){
-  const p=B.papers[it.p],k=keyOf(it),r=saved.res[k],pick=saved.pick[k]||'';
-  const show=on('fShow')||revealed.has(k)||!!r;
+  const p=B.papers[it.p],k=keyOf(it),r=RS()[k],pick=PK()[k]||'';
+  const show=diagOn?!!r:(on('fShow')||revealed.has(k)||!!r);
   const multi=!it.f&&!it.x&&(it.a.length>1||it.m);
   const opts=it.o.map((o,j)=>{const L='ABCDE'[j];let c='';
     if(r){if(it.f)c=r.c.includes(L)?'ok':'';else if(it.a.includes(L))c='ok';else if(r.c.includes(L))c='no';}
@@ -232,36 +260,39 @@ function card(it){
     return `<button class="opt ${c}" data-k="${esc(k)}" data-l="${L}" aria-pressed="${pick.includes(L)||(r&&r.c.includes(L))?'true':'false'}"><b>(${L})</b><span>${esc(o)}${oimg}</span></button>`}).join('');
   const imgs=(it.li?[]:(it.im||[]).filter(u=>u!=='missing')).map((u,j)=>`<a href="${esc(u)}" target="_blank" rel="noopener">看原圖${it.im.length>1?j+1:''}</a>`).join('');
   const ansTxt=it.f?'本題一律給分':it.x?'答案 '+[...it.a].join(' 或 ')+'（皆給分）':'答案 '+esc(it.a);
-  const verdict=r?(r.w?`<span class="verdict nov">✗ 答錯（你選 ${esc(r.c)}）</span>`:'<span class="verdict okv">✓ 答對</span>'):(revealed.has(k)&&submittedPage.has(k)?'<span class="verdict skip">未作答</span>':'');
+  const verdict=r?(r.w?(r.c==='-'?'<span class="verdict nov">✗ 未作答</span>':`<span class="verdict nov">✗ 答錯（你選 ${esc(r.c)}）</span>`):'<span class="verdict okv">✓ 答對</span>'):(revealed.has(k)&&submittedPage.has(k)?'<span class="verdict skip">未作答</span>':'');
   return `<article class="card">
 <div class="meta"><span class="tag">${esc(p.label)}・${esc(SRC[p.src])}・第 ${it.n} 題</span><span class="tag">${esc(B.topics[it.t]||'')}</span>${it.d?`<span>${esc(it.d)}</span>`:''}${multi?'<span class="tag multi">複選</span>':''}${it.f?'<span class="tag">送分題</span>':''}${it.k>1?`<span class="tag hot">重複出現 ${it.k} 次</span>`:''}${it.li?'<span class="tag fixed">已補圖</span>':(it.im&&it.im.length?'<span class="tag img">缺圖</span>':'')}
 <button class="star" data-star="${esc(k)}" aria-pressed="${!!saved.star[k]}" aria-label="標記此題">${saved.star[k]?'★':'☆'}</button></div>
 ${it.gq||(it.gi&&it.gi.length)?`<div class="scen"><small>題組情境</small>${it.gq?`<div class="ft">${esc(it.gq)}</div>`:''}${(it.gi||[]).map(u=>`<img class="qimg" src="${esc(u)}" alt="情境附圖" loading="lazy">`).join('')}</div>`:''}<div class="q">${esc(it.q)}</div>${(it.qi||[]).map(u=>`<img class="qimg" src="${esc(u)}" alt="附圖" loading="lazy">`).join('')}${it.fig||it.li?`<div class="figbox"><small>附圖內容</small>${it.fig?`<div class="ft">${esc(it.fig)}</div>`:''}${it.li?(it.fig?`<details><summary>看原圖</summary><img src="${esc(it.li)}" alt="附圖" loading="lazy"></details>`:`<img src="${esc(it.li)}" alt="附圖" loading="lazy">`):''}</div>`:''}<div class="opts">${opts}</div>
-<div class="foot">${verdict}${show?`<span class="ans">${ansTxt}</span>`:`<button class="reveal" data-rev="${esc(k)}">看答案</button>`}${!r&&pick?`<span>已選 ${esc([...pick].sort().join(''))}</span>`:''}${imgs}${it.src_url?`<a href="${esc(it.src_url)}" target="_blank" rel="noopener">原試卷</a>`:''}</div>
-${show&&it.e?`<div class="exp"><small>${it.es?'官方解析（同題出現於指引）':'官方解析'}</small>${esc(it.e)}</div>`:''}${show&&it.ae&&!it.e?`<div class="exp ai"><small>AI 詳解（僅供參考，以官方答案為準）</small>${esc(it.ae)}</div>`:''}
+<div class="foot">${verdict}${show?`<span class="ans">${ansTxt}</span>`:(diagOn?'':`<button class="reveal" data-rev="${esc(k)}">看答案</button>`)}${!r&&pick?`<span>已選 ${esc([...pick].sort().join(''))}</span>`:''}${imgs}${it.src_url?`<a href="${esc(it.src_url)}" target="_blank" rel="noopener">原試卷</a>`:''}</div>
+${show&&it.pc?`<div class="exp plain"><small>白話觀念</small>${esc(it.pc)}</div>`:''}${show&&it.e?`<div class="exp"><small>${it.es?'官方解析（同題出現於指引）':'官方解析'}</small>${esc(it.e)}</div>`:''}${show&&it.ae&&!it.e?`<div class="exp ai"><small>AI 詳解（僅供參考，以官方答案為準）</small>${esc(it.ae)}</div>`:''}
 </article>`;
 }
 function render(keepPage){
   if(!keepPage)st.page=0;
   let L=filtered();
-  if(st.shuf){if(!st.order)st.order=new Map(B.items.map((it,i)=>[i,Math.random()]));const idx=new Map(B.items.map((it,i)=>[it,i]));L=L.slice().sort((a,b)=>st.order.get(idx.get(a))-st.order.get(idx.get(b)));}
-  const pages=Math.max(1,Math.ceil(L.length/PER));st.page=Math.min(st.page,pages-1);
-  const view=L.slice(st.page*PER,st.page*PER+PER);pageView=view;
+  if(st.shuf&&!diagOn){if(!st.order)st.order=new Map(B.items.map((it,i)=>[i,Math.random()]));const idx=new Map(B.items.map((it,i)=>[it,i]));L=L.slice().sort((a,b)=>st.order.get(idx.get(a))-st.order.get(idx.get(b)));}
+  const per=diagOn?9999:PER;
+  const pages=Math.max(1,Math.ceil(L.length/per));st.page=Math.min(st.page,pages-1);
+  const view=L.slice(st.page*per,st.page*per+per);pageView=view;
   $('list').innerHTML=view.length?view.map(card).join(''):'<div class="empty">沒有符合條件的題目，試著放寬篩選。</div>';
-  $('count').textContent=`共 ${L.length} 題`;
+  $('count').textContent=diagOn?`弱點診斷模擬考・${L.length} 題`:`共 ${L.length} 題`;
   const done=L.filter(it=>saved.res[keyOf(it)]),right=done.filter(it=>!saved.res[keyOf(it)].w).length;
   $('score').textContent=done.length?`這個範圍已提交 ${done.length} 題，答對 ${right} 題（${Math.round(right/done.length*100)}%）`:'選好答案後，按頁面底部的「提交本頁」看成績';
-  renderBar();
+  renderBar();renderDiag();
   $('pg').textContent=`${st.page+1} / ${pages}`;$('prev').disabled=st.page===0;$('next').disabled=st.page>=pages-1;
 }
 function renderBar(){
-  const ks=pageView.map(keyOf),n=ks.length;
-  const pend=ks.filter(k=>saved.pick[k]&&!saved.res[k]).length,graded=ks.filter(k=>saved.res[k]),right=graded.filter(k=>!saved.res[k].w).length;
-  const answered=ks.filter(k=>saved.pick[k]||saved.res[k]).length;
+  const ks=pageView.map(keyOf),n=ks.length,RR=RS(),PP=PK();
+  const pend=ks.filter(k=>PP[k]&&!RR[k]).length,graded=ks.filter(k=>RR[k]),right=graded.filter(k=>!RR[k].w).length;
+  const answered=ks.filter(k=>PP[k]||RR[k]).length;
   $('bar').hidden=!n;
   $('barProg').textContent=`本頁已作答 ${answered} / ${n}`;
   $('barRes').innerHTML=graded.length?`本頁成績：答對 <b>${right}</b> / 已提交 ${graded.length} 題（${Math.round(right/graded.length*100)}%）${n-graded.length-pend>0?`・未作答 ${n-graded.length-pend} 題`:''}`:(pend?'作答完按「提交本頁」揭曉成績':'點選項開始作答');
-  $('submit').disabled=!pend;$('submit').textContent=pend?`提交本頁（${pend} 題）`:'提交本頁';
+  if(diagOn){const done=graded.length>0;$('submit').disabled=done;$('submit').textContent=done?'已交卷':`交卷（已答 ${answered} / ${n}）`;$('clearPage').hidden=done;$('clearPage').textContent='清除作答';$('barProg').textContent=done?'模擬考已交卷':`已作答 ${answered} / ${n}`;if(!done)$('barRes').textContent='寫完後按「交卷」，沒作答的題目算錯';}
+  else{$('clearPage').hidden=false;$('clearPage').textContent='清除本頁作答';}
+  if(!diagOn){$('submit').disabled=!pend;$('submit').textContent=pend?`提交本頁（${pend} 題）`:'提交本頁';}
   $('clearPage').disabled=!answered&&!ks.some(k=>revealed.has(k));
 }
 function grade(it,c){if(it.f)return 0;if(it.x)return it.a.includes(c)?0:1;return c===[...it.a].sort().join('')?0:1}
@@ -279,14 +310,100 @@ $('next').addEventListener('click',()=>{st.page++;render(true);scrollTo({top:$('
 $('list').addEventListener('click',e=>{
   const s=e.target.closest('[data-star]');if(s){const k=s.dataset.star;if(saved.star[k])delete saved.star[k];else saved.star[k]=1;save();render(true);return}
   const v=e.target.closest('[data-rev]');if(v){revealed.add(v.dataset.rev);render(true);return}
-  const o=e.target.closest('.opt');if(o){const k=o.dataset.k;if(saved.res[k]||on('fShow')||revealed.has(k))return;const it=B.items.find(i=>keyOf(i)===k);const L=o.dataset.l;
-    let p=saved.pick[k]||'';
+  const o=e.target.closest('.opt');if(o){const k=o.dataset.k;const RR=RS(),PP=PK();if(RR[k]||(!diagOn&&(on('fShow')||revealed.has(k))))return;const it=B.items.find(i=>keyOf(i)===k);const L=o.dataset.l;
+    let p=PP[k]||'';
     if(!it.f&&!it.x&&(it.a.length>1||it.m))p=p.includes(L)?p.replace(L,''):p+L;else p=p===L?'':L;
-    if(p)saved.pick[k]=p;else delete saved.pick[k];save();render(true);}
+    if(p)PP[k]=p;else delete PP[k];save();render(true);}
+});
+
+// ===== 弱點診斷模擬考 =====
+let diagOpen=false;
+const groupsOf=()=>GROUPS[st.lv]||[];
+const groupName=c=>{const g=groupsOf().find(g=>g[1].includes(c));return g?g[0]:'其他'};
+const subjCodes=subj=>{const its=B.items.filter(it=>subj==='all'||B.papers[it.p].subj===subj);const set=new Set(its.map(i=>i.t).filter(Boolean));
+  const order=groupsOf().flatMap(g=>g[1]);return order.filter(c=>set.has(c)).concat([...set].filter(c=>!order.includes(c)))};
+function levelOf(r,t){if(!t)return['na','未測'];const p=r/t;return p<.5?['weak','弱點']:p<.8?['mid','待加強']:['ok','穩定']}
+function setDiag(v){diagOn=!!v&&!!DG();document.body.classList.toggle('diagmode',diagOn);$('diagBtn').setAttribute('aria-pressed',String(diagOn||diagOpen));}
+function historyStats(codes){ // 累計：所有曾提交的題目
+  const per={};for(const c of codes)per[c]=[0,0];
+  for(const it of B.items){const r=saved.res[keyOf(it)];if(!r||!per[it.t]||it.f)continue;per[it.t][1]++;if(!r.w)per[it.t][0]++}
+  return per}
+function startDiag(){
+  const n=+$('dgN').value,subj=st.subj,codes=subjCodes(subj),pool=B.items.filter(it=>(subj==='all'||B.papers[it.p].subj===subj)&&!it.f);
+  const hist=historyStats(codes),keys=[];
+  const sh=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+  for(const c of codes){
+    const its=pool.filter(it=>it.t===c);
+    // 先挑沒做過的，再挑答錯過的，最後才是答對過的
+    const fresh=sh(its.filter(it=>!saved.res[keyOf(it)])),wrong=sh(its.filter(it=>saved.res[keyOf(it)]?.w)),rest=sh(its.filter(it=>saved.res[keyOf(it)]&&!saved.res[keyOf(it)].w));
+    // 累計表現差的內容多出1題
+    const h=hist[c],extra=h&&h[1]>=3&&h[0]/h[1]<.6?1:0;
+    fresh.concat(wrong,rest).slice(0,n+extra).forEach(it=>keys.push(keyOf(it)));
+  }
+  saved.dg={lv:st.lv,subj,keys:sh(keys),pick:{},res:{},at:Date.now(),n};
+  save();diagOpen=false;setDiag(true);render();scrollTo({top:0});
+}
+function finishDiag(){
+  const g=DG(),m=new Map(B.items.map(it=>[keyOf(it),it]));let right=0;const per={};
+  for(const k of g.keys){const it=m.get(k);if(!it)continue;const c=[...(g.pick[k]||'')].sort().join('');
+    const w=c?grade(it,c):1;g.res[k]={c:c||'-',w};if(c)saved.res[k]={c,w};delete saved.pick[k];
+    per[it.t]=per[it.t]||[0,0];per[it.t][1]++;if(!w){per[it.t][0]++;right++}}
+  g.pick={};g.done=Date.now();
+  saved.dgh=(saved.dgh||[]).concat([{at:g.done,lv:g.lv,subj:g.subj,n:g.keys.length,r:right,per}]).slice(-20);
+  save();render(true);scrollTo({top:0,behavior:'smooth'});
+}
+function practice(code){setDiag(false);diagOpen=false;st.topic=code;$('diag').hidden=true;renderTopics();render();scrollTo({top:$('topics').offsetTop-20,behavior:'smooth'})}
+function tableHTML(per,codes,withBtn){
+  let h='<table class="dg-tbl"><tr><th>評鑑主題／評鑑內容</th><th>答對</th><th>答對率</th><th>判定</th>'+(withBtn?'<th></th>':'')+'</tr>';
+  const gs=groupsOf().map(g=>[g[0],g[1].filter(c=>codes.includes(c))]).filter(g=>g[1].length);
+  const left=codes.filter(c=>!gs.some(g=>g[1].includes(c)));if(left.length)gs.push(['其他',left]);
+  for(const [gn,cs] of gs){const r=cs.reduce((a,c)=>a+(per[c]?.[0]||0),0),t=cs.reduce((a,c)=>a+(per[c]?.[1]||0),0),[lc,lt]=levelOf(r,t);
+    h+=`<tr class="grp"><td>${esc(gn)}</td><td>${r}/${t}</td><td><span class="dg-bar"><b style="width:${t?r/t*100:0}%"></b></span>${t?Math.round(r/t*100)+'%':'—'}</td><td><span class="lvl ${lc}">${lt}</span></td>${withBtn?'<td></td>':''}</tr>`;
+    for(const c of cs){const [r1,t1]=per[c]||[0,0],[l1,l2]=levelOf(r1,t1);
+      h+=`<tr><td class="nm">${esc(B.topics[c]||c)}</td><td>${r1}/${t1}</td><td><span class="dg-bar"><b style="width:${t1?r1/t1*100:0}%"></b></span>${t1?Math.round(r1/t1*100)+'%':'—'}</td><td><span class="lvl ${l1}">${l2}</span></td>${withBtn?`<td><button type="button" data-prac="${esc(c)}">練這項</button></td>`:''}</tr>`}}
+  return h+'</table>'}
+function weakList(per,codes){
+  return codes.filter(c=>per[c]&&per[c][1]).map(c=>[c,per[c][0]/per[c][1],per[c]]).filter(x=>x[1]<.8).sort((a,b)=>a[1]-b[1]||b[2][1]-a[2][1]).slice(0,3)}
+function renderDiag(){
+  const el=$('diag'),g=DG();
+  if(diagOn&&g){
+    const done=!!g.done,codes=subjCodes(g.subj);
+    if(!done){el.hidden=false;const ans=g.keys.filter(k=>g.pick[k]).length;
+      el.innerHTML=`<h2>弱點診斷模擬考進行中</h2><p>${esc(g.subj==='all'?'全部科目':SUBJ[g.subj])}・每個評鑑內容抽 ${g.n} 題，共 ${g.keys.length} 題。作答會自動存檔，可以中途離開再回來。全部寫完後按頁面底部的「交卷」，沒作答的題目算錯。</p><p>已作答 ${ans} / ${g.keys.length} 題</p><div class="row"><button type="button" data-dg="leave">先離開，稍後繼續</button><button type="button" data-dg="quit">放棄這次模擬考</button></div>`;return}
+    const per={};const m=new Map(B.items.map(it=>[keyOf(it),it]));let r=0;
+    for(const k of g.keys){const it=m.get(k);if(!it)continue;per[it.t]=per[it.t]||[0,0];per[it.t][1]++;if(!g.res[k]?.w){per[it.t][0]++;r++}}
+    const wk=weakList(per,codes);const prev=(saved.dgh||[]).filter(h=>h.lv===g.lv&&h.subj===g.subj);
+    const trend=prev.length>1?`<p>歷次成績：${prev.slice(-6).map(h=>Math.round(h.r/h.n*100)+'%').join(' → ')}</p>`:'';
+    el.hidden=false;
+    el.innerHTML=`<h2>診斷結果</h2><div class="dg-score">${r} / ${g.keys.length}（${Math.round(r/g.keys.length*100)}%）</div>${trend}
+<p>判定標準：答對率未滿50%為「弱點」，50%到79%為「待加強」，80%以上為「穩定」。每項只抽少數幾題，結果是方向參考，多考幾次會更準。</p>
+${wk.length?`<h2 style="font-size:17px;margin-top:14px">建議優先複習</h2><div class="dg-top">${wk.map(([c,p,x])=>`<div><span><b>${esc(B.topics[c])}</b>${groupName(c)!==B.topics[c]?`（${esc(groupName(c))}）`:''}答對 ${x[0]}/${x[1]}</span><button type="button" data-prac="${esc(c)}">練這項</button></div>`).join('')}</div>`:'<p>這次每個評鑑內容都在80%以上，表現穩定。</p>'}
+${tableHTML(per,codes,true)}
+<div class="row"><button type="button" class="primary" data-dg="again">再考一次</button><button type="button" data-dg="close">結束，回到題庫</button></div><p>下方可逐題看答案、白話觀念和詳解。</p>`;
+    return}
+  if(!diagOpen){el.hidden=true;return}
+  el.hidden=false;const codes=subjCodes(st.subj),hist=historyStats(codes),tot=Object.values(hist).reduce((a,x)=>a+x[1],0);
+  const pend=g&&!g.done;const wk=weakList(hist,codes);
+  el.innerHTML=`<h2>弱點診斷模擬考</h2><p>從${esc(st.subj==='all'?'全部科目':SUBJ[st.subj])}的每個評鑑內容各抽幾題（優先抽沒做過、答錯過的題目；過去常錯的內容多抽1題），交卷後依評鑑主題和評鑑內容列出答對率，找出你的弱點。要換科目，先在上方切換分頁。</p>
+<div class="row"><label>每個評鑑內容抽 <select id="dgN"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select> 題</label><button type="button" class="primary" data-dg="start">開始模擬考（約 ${codes.length*3} 題）</button>${pend?'<button type="button" data-dg="resume">繼續上次未交卷的模擬考</button>':''}<button type="button" data-dg="close">關閉</button></div>
+<h2 style="font-size:17px;margin-top:14px">平常練習的累計表現</h2>
+${tot?`<p>依你在題庫裡已提交的 ${tot} 題計算。</p>${wk.length?`<div class="dg-top">${wk.map(([c,p,x])=>`<div><span><b>${esc(B.topics[c])}</b> 答對 ${x[0]}/${x[1]}（${Math.round(p*100)}%）</span><button type="button" data-prac="${esc(c)}">練這項</button></div>`).join('')}</div>`:''}${tableHTML(hist,codes,false)}`:'<p>還沒有作答紀錄。先考一次模擬考，就能看到弱點分布。</p>'}`;
+  const sel=$('dgN');if(sel)sel.addEventListener('change',()=>{const b=el.querySelector('[data-dg=start]');if(b)b.textContent=`開始模擬考（約 ${codes.length*+sel.value} 題）`});
+}
+$('diagBtn').addEventListener('click',()=>{if(diagOn){setDiag(false);diagOpen=true}else diagOpen=!diagOpen;$('diagBtn').setAttribute('aria-pressed',String(diagOn||diagOpen));render();if(diagOpen)scrollTo({top:0,behavior:'smooth'})});
+$('diag').addEventListener('click',e=>{
+  const p=e.target.closest('[data-prac]');if(p){practice(p.dataset.prac);return}
+  const b=e.target.closest('[data-dg]');if(!b)return;const a=b.dataset.dg;
+  if(a==='start')startDiag();
+  else if(a==='resume'){diagOpen=false;setDiag(true);render();scrollTo({top:0})}
+  else if(a==='leave'){setDiag(false);diagOpen=false;render()}
+  else if(a==='quit'){saved.dg=null;save();setDiag(false);diagOpen=true;render()}
+  else if(a==='again'){setDiag(false);diagOpen=true;render();scrollTo({top:0})}
+  else if(a==='close'){setDiag(false);diagOpen=false;render()}
 });
 
 async function loadLevel(lv){
-  st.lv=lv;st.topic='';st.order=null;revealed.clear();
+  st.lv=lv;st.topic='';st.order=null;revealed.clear();setDiag(false);
   document.querySelectorAll('.lv').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lv===lv)));
   $('sub').textContent='載入題庫中…';$('list').innerHTML='';
   try{if(!BANKS[lv]){const IM=window.__IM||(window.__IM=JSON.parse(document.getElementById('bank-imgs').textContent));const d=JSON.parse(document.getElementById('bank-'+lv).textContent);const f=v=>typeof v==='string'?(IM[v]||v):Array.isArray(v)?v.map(f):v;d.items.forEach(it=>{for(const k of ['li','gi','qi','oi'])if(it[k])it[k]=f(it[k])});BANKS[lv]=d}}
@@ -299,6 +416,7 @@ async function loadLevel(lv){
   $('src').value='';setSubj(st.subj);
 }
 $('submit').addEventListener('click',()=>{
+  if(diagOn){finishDiag();return}
   let changed=false;
   for(const it of pageView){const k=keyOf(it),c=saved.pick[k];
     if(c&&!saved.res[k]){const cc=[...c].sort().join('');saved.res[k]={c:cc,w:grade(it,cc)};delete saved.pick[k];changed=true}
@@ -307,6 +425,7 @@ $('submit').addEventListener('click',()=>{
   $('bar').scrollIntoView({block:'end'});
 });
 $('clearPage').addEventListener('click',()=>{
+  if(diagOn){const g=DG();g.pick={};save();render(true);return}
   for(const it of pageView){const k=keyOf(it);delete saved.res[k];delete saved.pick[k];revealed.delete(k);submittedPage.delete(k)}
   save();render(true);scrollTo({top:$('list').offsetTop-80});
 });
@@ -318,14 +437,14 @@ $('clearAll').addEventListener('click',()=>{
 });
 $('levels').addEventListener('click',e=>{const b=e.target.closest('.lv');if(b&&b.dataset.lv!==st.lv)loadLevel(b.dataset.lv)});
 $('exp').addEventListener('click',()=>{
-  const blob=new Blob([JSON.stringify({app:'ipas-bank',v:1,exported:new Date().toISOString(),star:saved.star,res:saved.res,pick:saved.pick})],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({app:'ipas-bank',v:1,exported:new Date().toISOString(),star:saved.star,res:saved.res,pick:saved.pick,dg:saved.dg||null,dgh:saved.dgh||[]})],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ipas-progress-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();
   setSync('已匯出進度檔，請到新裝置用「匯入進度」載入','ok');
 });
 $('imp').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const d=JSON.parse(await f.text());if(d.app!=='ipas-bank'||typeof d.res!=='object')throw 0;
-    Object.assign(saved.star,d.star||{});Object.assign(saved.res,d.res||{});Object.assign(saved.pick,d.pick||{});for(const k in saved.res)delete saved.pick[k];save();if(B)render(true);
+    Object.assign(saved.star,d.star||{});Object.assign(saved.res,d.res||{});Object.assign(saved.pick,d.pick||{});if(d.dgh&&d.dgh.length>(saved.dgh||[]).length)saved.dgh=d.dgh;for(const k in saved.res)delete saved.pick[k];save();if(B)render(true);
     if(!cloud)setSync(`已匯入進度・作答 ${Object.keys(saved.res).length} 題・標記 ${Object.keys(saved.star).length} 題`,'ok');
   }catch(err){setSync('這個檔案不是題庫的進度檔，沒有匯入','warn')}
 });
@@ -352,12 +471,15 @@ if(window.claude&&typeof claude.use==='function'){$('exp').hidden=true;$('imp').
       const star=Object.assign({},rs,saved.star),res=Object.assign({},saved.res,rr),pick=Object.assign({},rp,saved.pick);
       for(const k in res)delete pick[k];
       const changed=Object.keys(star).length!==Object.keys(rs).length||Object.keys(res).length!==Object.keys(rr).length||Object.keys(pick).length!==Object.keys(rp).length;
-      saved.star=star;saved.res=res;saved.pick=pick;saveLocal();
+      saved.star=star;saved.res=res;saved.pick=pick;
+      if(d&&d.dgh&&(d.dgh.length>(saved.dgh||[]).length))saved.dgh=d.dgh;
+      if(d&&d.dg&&(!saved.dg||(d.dg.at||0)>(saved.dg.at||0)))saved.dg=d.dg;
+      saveLocal();
       if(changed){cloudDirty=true;flush()}else setSync('已同步 Claude 雲端・'+hhmm(),'ok');
       if(B)render(true);
     }else{
       if(cloudBusy||cloudDirty||!d)return;
-      saved.star=d.star||{};saved.res=d.res||{};saved.pick=d.pick||{};saveLocal();
+      saved.star=d.star||{};saved.res=d.res||{};saved.pick=d.pick||{};if(d.dg!==undefined)saved.dg=d.dg;if(d.dgh)saved.dgh=d.dgh;if(diagOn&&!DG())diagOn=false;saveLocal();
       if(B)render(true);
       setSync('已同步 Claude 雲端（含其他裝置的更新）・'+hhmm(),'ok');
     }
